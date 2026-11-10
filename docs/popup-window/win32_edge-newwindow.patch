@@ -1,5 +1,5 @@
 diff --git a/core/include/webview/detail/backends/win32_edge.hh b/core/include/webview/detail/backends/win32_edge.hh
-index 316a9d5..e3646ac 100644
+index 316a9d5..f655fa5 100644
 --- a/core/include/webview/detail/backends/win32_edge.hh
 +++ b/core/include/webview/detail/backends/win32_edge.hh
 @@ -55,11 +55,17 @@
@@ -20,7 +20,7 @@ index 316a9d5..e3646ac 100644
  #include <utility>
  
  #ifndef WIN32_LEAN_AND_MEAN
-@@ -291,6 +297,697 @@ private:
+@@ -291,6 +297,739 @@ private:
    std::atomic<ULONG> m_ref_count{1};
  };
  
@@ -171,6 +171,35 @@ index 316a9d5..e3646ac 100644
 +      return false;
 +    }
 +    return seen.right - seen.left >= 120 && seen.bottom - seen.top >= 60;
++  }
++
++  // A frame rect no monitor shows any more (its monitor was disconnected) is
++  // moved onto the nearest monitor: centered in its work area, size kept where
++  // it fits. Without this the popup sat on the vanished monitor — a taskbar
++  // button and no way to bring the window up.
++  static RECT fit_on_screen(const RECT &frame) {
++    if (on_screen(frame)) {
++      return frame;
++    }
++    HMONITOR mon = MonitorFromRect(&frame, MONITOR_DEFAULTTONEAREST);
++    MONITORINFO mi{};
++    mi.cbSize = sizeof(mi);
++    if (!mon || !GetMonitorInfoW(mon, &mi)) {
++      return frame;
++    }
++    LONG workW = mi.rcWork.right - mi.rcWork.left;
++    LONG workH = mi.rcWork.bottom - mi.rcWork.top;
++    LONG w = (std::min)(frame.right - frame.left, workW);
++    LONG h = (std::min)(frame.bottom - frame.top, workH);
++    if (w < 200) {
++      w = (std::min)(900L, workW);
++    }
++    if (h < 150) {
++      h = (std::min)(600L, workH);
++    }
++    LONG x = mi.rcWork.left + (workW - w) / 2;
++    LONG y = mi.rcWork.top + (workH - h) / 2;
++    return RECT{x, y, x + w, y + h};
 +  }
 +
 +private:
@@ -517,20 +546,33 @@ index 316a9d5..e3646ac 100644
 +      }
 +      args2->Release();
 +    }
++    // A place on a monitor that is gone (saved or from features, which point at
++    // the same vanished monitor) is pulled onto a present one.
 +    popup_placement_store::entry saved;
 +    if (!m_name.empty() && popup_placement_store::load(m_name, saved)) {
 +      POINT off = popup_placement_store::workspace_offset();
 +      RECT screen_rect = saved.normal;
 +      OffsetRect(&screen_rect, off.x, off.y);
-+      if (popup_placement_store::on_screen(screen_rect)) {
-+        frameX = screen_rect.left;
-+        frameY = screen_rect.top;
-+        frameW = screen_rect.right - screen_rect.left;
-+        frameH = screen_rect.bottom - screen_rect.top;
-+        m_show_cmd = saved.maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
++      bool visible = popup_placement_store::on_screen(screen_rect);
++      if (!visible) {
++        screen_rect = popup_placement_store::fit_on_screen(screen_rect);
++      }
++      frameX = screen_rect.left;
++      frameY = screen_rect.top;
++      frameW = screen_rect.right - screen_rect.left;
++      frameH = screen_rect.bottom - screen_rect.top;
++      m_show_cmd = saved.maximized ? SW_SHOWMAXIMIZED : SW_SHOWNORMAL;
++      if (visible) {
 +        m_last_saved = saved;
 +        m_has_last_saved = true;
 +      }
++    } else if (has_position) {
++      RECT fit = popup_placement_store::fit_on_screen(
++          RECT{frameX, frameY, frameX + frameW, frameY + frameH});
++      frameX = fit.left;
++      frameY = fit.top;
++      frameW = fit.right - fit.left;
++      frameH = fit.bottom - fit.top;
 +    }
 +
 +    CreateWindowExW(0, popup_class_name(), L"", WS_OVERLAPPEDWINDOW, frameX, frameY,
@@ -718,7 +760,7 @@ index 316a9d5..e3646ac 100644
  class user_script::impl {
  public:
    impl(const std::wstring &id, const std::wstring &code)
-@@ -322,6 +1019,13 @@ public:
+@@ -322,6 +1061,13 @@ public:
        m_com_handler->Release();
        m_com_handler = nullptr;
      }
@@ -732,7 +774,7 @@ index 316a9d5..e3646ac 100644
      if (m_webview) {
        m_webview->Release();
        m_webview = nullptr;
-@@ -792,6 +1496,14 @@ private:
+@@ -792,6 +1538,14 @@ private:
        return error_info{WEBVIEW_ERROR_UNSPECIFIED,
                          "put_IsStatusBarEnabled failed"};
      }
@@ -747,7 +789,7 @@ index 316a9d5..e3646ac 100644
      add_init_script("function(message) {\n\
    return window.chrome.webview.postMessage(message);\n\
  }");
-@@ -893,6 +1605,8 @@ private:
+@@ -893,6 +1647,8 @@ private:
    ICoreWebView2 *m_webview = nullptr;
    ICoreWebView2Controller *m_controller = nullptr;
    webview2_com_handler *m_com_handler = nullptr;
