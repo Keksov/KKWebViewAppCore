@@ -7,7 +7,8 @@ program AppMain;
 
 uses
     Math, Windows, SysUtils, webview, AppConfig, AppLaunch, AppUpdate, AppMonitors,
-    AppWindowState, AppWindowMode, AppBar, AppSplash, AppProfile, AppBranding;
+    AppWindowState, AppWindowMode, AppBar, AppSplash, AppProfile, AppBranding,
+    PatientDeadline;
 
 const
     // How long the native splash lingers (topmost) after the WebView2 window is
@@ -25,7 +26,10 @@ const
     // a debounce — so the window must ASK the page to finish before it goes away. Closing straight
     // away lost both the journal entry and the edit itself (measured in MindWaveCore, F-0014).
     EXIT_TIMER_ID = 909;       // WM_TIMER id for the backstop below
-    EXIT_WAIT_MS  = 7000;      // hung or crashed page must never keep the window alive forever
+    EXIT_TICK_MS  = 500;       // how often the backstop looks at its deadline
+    EXIT_WAIT_MS  = 7000;      // hung or crashed page must never keep the window alive forever.
+                               // Time without a free CPU does not count (KKMindWave, LAD-D10):
+                               // the page is not hung then, it just gets no turn to finish writing
 
 var
     wnd: HWND;
@@ -47,6 +51,7 @@ var
     gBarBuilt: Boolean;       // the control bar has been created at least once
     gPrevMainProc: PtrInt;    // original WebView2 window proc (subclassed for a graceful close)
     gClosing: Boolean;        // a graceful close is already under way — do not ask the UI twice
+    gExitDeadline: TPatientDeadline; // the backstop of that close (EXIT_WAIT_MS)
     useServices: Boolean;
     useFullScreen: Boolean;
     fullScreenForced: Boolean;
@@ -131,7 +136,8 @@ const
         'else{window.__appcoreExit&&window.__appcoreExit();}' +
         '}catch(e){window.__appcoreExit&&window.__appcoreExit();}})()';
 begin
-    SetTimer(gMainWnd, EXIT_TIMER_ID, EXIT_WAIT_MS, nil);
+    gExitDeadline := TPatientDeadline.Create(EXIT_WAIT_MS);
+    SetTimer(gMainWnd, EXIT_TIMER_ID, EXIT_TICK_MS, nil);
     webview_eval(gWebView, PAnsiChar(UTF8String(JS)));
 end;
 
@@ -155,8 +161,11 @@ begin
             if aWParam = EXIT_TIMER_ID then
             begin
                 // The page never answered (hung, crashed, or has no hook): close anyway.
-                KillTimer(aWnd, EXIT_TIMER_ID);
-                webview_terminate(gWebView);
+                if gExitDeadline.Expired then
+                begin
+                    KillTimer(aWnd, EXIT_TIMER_ID);
+                    webview_terminate(gWebView);
+                end;
                 Result := 0;
                 Exit;
             end;
