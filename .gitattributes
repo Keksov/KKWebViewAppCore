@@ -2,3 +2,4 @@
 *.inc whitespace=trailing-space,tab-in-indent,tabwidth=2
 *.bat text eol=crlf
 *.cfg text eol=crlf
+*.sh text eol=lf

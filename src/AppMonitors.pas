@@ -14,11 +14,6 @@ interface
 uses
     Windows;
 
-{ A TRect from its four edges. }
-function mkRect(aL, aT, aR, aB: Integer): TRect;
-
-function rectsEqual(const aA, aB: TRect): Boolean;
-
 { Work area (excludes the taskbar) of the monitor most-overlapping aRect / holding aWnd,
   falling back to the primary monitor. }
 function monitorWorkAreaForRect(const aRect: TRect): TRect;
@@ -86,26 +81,6 @@ function EnumDisplayDevicesW(aDevice: PWideChar; aDevNum: DWORD;
     stdcall; external 'user32' name 'EnumDisplayDevicesW';
 function EnumDisplayMonitors(aDC: HDC; aClip: PRect; aProc: TMonitorEnumProc; aData: LPARAM): BOOL;
     stdcall; external 'user32' name 'EnumDisplayMonitors';
-
-{*******************************************************************************
-* mkRect
-*******************************************************************************}
-function mkRect(aL, aT, aR, aB: Integer): TRect;
-begin
-    Result.Left := aL;
-    Result.Top := aT;
-    Result.Right := aR;
-    Result.Bottom := aB;
-end;
-
-{*******************************************************************************
-* rectsEqual
-*******************************************************************************}
-function rectsEqual(const aA, aB: TRect): Boolean;
-begin
-    Result := (aA.Left = aB.Left) and (aA.Top = aB.Top)
-        and (aA.Right = aB.Right) and (aA.Bottom = aB.Bottom);
-end;
 
 {*******************************************************************************
 * primaryWork — work area of the primary monitor, from system metrics (fallback).

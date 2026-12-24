@@ -2,3 +2,6 @@ fpwebview/
 webview/
 /build/win_x64/dcu/
 /build/win_x64/bin/
+/build/macos_arm64/obj/
+/build/macos_arm64/dcu/
+/build/macos_arm64/bin/

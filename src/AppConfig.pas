@@ -42,21 +42,49 @@ implementation
 *******************************************************************************}
 function isAbsolutePath(const aPath: string): Boolean;
 begin
+{$IFDEF UNIX}
+    Result := (aPath <> '') and (aPath[1] = '/');
+{$ELSE}
     Result := ((Length(aPath) >= 2) and (aPath[2] = ':')) or
               ((Length(aPath) >= 2) and (aPath[1] = '\') and (aPath[2] = '\'));
+{$ENDIF}
 end;
+
+{$IFDEF UNIX}
+{*******************************************************************************
+* localPath
+* One app.cfg serves every platform, so it is written with Windows paths: turns the
+* separators around and expands a leading "~/". A path with a drive letter exists only on
+* the Windows machine and becomes '' - "not set".
+*******************************************************************************}
+function localPath(const aPath: string): string;
+begin
+    if (Length(aPath) >= 2) and (aPath[2] = ':') then
+        Exit('');
+    Result := StringReplace(aPath, '\', '/', [rfReplaceAll]);
+    if Copy(Result, 1, 2) = '~/' then
+        Result := string(GetEnvironmentVariable('HOME')) + Copy(Result, 2, Length(Result));
+end;
+{$ENDIF}
 
 {*******************************************************************************
 * resolvePath
 *******************************************************************************}
 function resolvePath(const aBaseDir, aPath: string): string;
+var
+    path: string;
 begin
-    if aPath = '' then
+{$IFDEF UNIX}
+    path := localPath(aPath);
+{$ELSE}
+    path := aPath;
+{$ENDIF}
+    if path = '' then
         Exit('');
-    if isAbsolutePath(aPath) then
-        Result := aPath
+    if isAbsolutePath(path) then
+        Result := path
     else
-        Result := ExpandFileName(IncludeTrailingPathDelimiter(aBaseDir) + aPath);
+        Result := ExpandFileName(IncludeTrailingPathDelimiter(aBaseDir) + path);
 end;
 
 {*******************************************************************************
@@ -86,6 +114,16 @@ begin
         Result := aValue
     else
         Result := resolvePath(aBaseDir, aValue);
+{$IFDEF UNIX}
+    // "bun.exe" pinned for Windows means the "bun" lying in the same place here; when there
+    // is none, the bun of this machine is used.
+    if SameText(ExtractFileExt(Result), '.exe') then
+        Result := ChangeFileExt(Result, '');
+    if (Pos('/', Result) > 0) and (not FileExists(Result)) then
+        Result := ExtractFileName(Result);
+    if Result = '' then
+        Result := 'bun';
+{$ENDIF}
 end;
 
 {*******************************************************************************
@@ -138,6 +176,27 @@ begin
     else
         Result := 80;
 end;
+
+{$IFDEF DARWIN}
+{*******************************************************************************
+* hasMacValue
+* True when aLines hold a "aKey.mac=" line (aKey is already lowercase).
+*******************************************************************************}
+function hasMacValue(aLines: TStringList; const aKey: string): Boolean;
+var
+    i, eqPos: Integer;
+    line: string;
+begin
+    Result := False;
+    for i := 0 to aLines.Count - 1 do
+    begin
+        line := Trim(aLines[i]);
+        eqPos := Pos('=', line);
+        if (eqPos > 0) and (LowerCase(Trim(Copy(line, 1, eqPos - 1))) = aKey + '.mac') then
+            Exit(True);
+    end;
+end;
+{$ENDIF}
 
 {*******************************************************************************
 * loadAppConfig
@@ -195,6 +254,14 @@ begin
                 Continue;
             key := LowerCase(Trim(Copy(line, 1, eqPos - 1)));
             value := Trim(Copy(line, eqPos + 1, Length(line)));
+{$IFDEF DARWIN}
+            // KEY.mac=... replaces KEY=... on macOS, whichever comes first in the file.
+            // Windows builds do not know such a key and skip it.
+            if Copy(key, Length(key) - 3, 4) = '.mac' then
+                key := Copy(key, 1, Length(key) - 4)
+            else if hasMacValue(lines, key) then
+                Continue;
+{$ENDIF}
 
             if key = 'mode' then
             begin

@@ -31,6 +31,37 @@ Two-step build process:
    It also deploys both artifacts to `..\..\KKLeftRight\server` when that folder
    exists (skipped with a warning otherwise).
 
+## macOS port
+
+`src/darwin` + `build/macos_arm64` (README, "macOS"). arm64 only; built on a Mac, never
+cross-compiled. Shared with Windows: `AppConfig`, `AppGeometry`, `AppStateStore`,
+`AppRemapTest`, `webview.pas`; a change there must be built on both. The other units in `src`
+are Windows only. Logic belongs in `src/darwin/*.pas`; `shell/` only does what needs Cocoa or
+POSIX. Run `tests/macos/run_tests.sh` after a change, and `app_test.py <helpers> dev` too when
+the launching of dev servers changes.
+
+Learned the hard way:
+
+- `webview_run` never returns: every way out is `[NSApp terminate:]`, and the clean-up is in
+  `onWillTerminate`. Do not wait for the page on the main dispatch queue: during
+  `NSTerminateLater` that queue stands still. `later()` in `AppShell.m` uses the run loop.
+- Records passed to C by pointer are `constref`: with `const`, FPC passes 16 bytes by value.
+- The linker needs `-no_fixup_chains` (unaligned thread variables of FPC).
+- Children live in process groups of their own, with a watcher that kills the group when the
+  app is gone, even after `kill -9`.
+- Rectangles are points with the origin at the top left of the primary display; only the shell
+  knows Cocoa's bottom-left ones.
+- Right after a kiosk window `visibleFrame` still has no menu bar and no Dock: `workArea()`.
+- `_webView:getWindowFrameWithCompletionHandler:` is private API; without it a page reads zeros
+  from `screenX` and `outerWidth`. Fine outside the App Store.
+- `self-update.sh` gives the new binary the time of its source. Otherwise a source with a clock
+  that is ahead restarts the app in a loop.
+- While the screen is locked, macOS reports windows at 90% (child windows at 81%) and closing
+  animations never end. The tests allow for it.
+
+Not there, unlike on Windows: IconStamp (the icon is part of the bundle), taskbar identity,
+`--profile` and `--profile-splash`.
+
 ## FPC Toolchain
 
 Resolved from: `..\..\..\..\KKMindWave\VendorsCore\fpc\fpc-main`

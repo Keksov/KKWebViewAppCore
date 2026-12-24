@@ -99,6 +99,43 @@ Both `bin\` and `dcu\` are git-ignored.
 | `FPC_EXE_x64`        | full path to `fpc.exe`, bypassing the default toolchain location |
 | `MSYS2_ROOT_OVERRIDE`| MSYS2 install root used instead of `c:\bin\msys64` |
 
+## macOS
+
+The same application for Macs with an Apple processor (macOS 12 and later): one
+`<AppTitle>.app` with WKWebView inside, nothing else to install next to it. It reads the
+same `app.cfg`, `AppCore.ini` and `AppCore.ico`.
+
+Prerequisites: the Xcode command line tools (`xcode-select --install`) and Free Pascal
+(`brew install fpc`, or `FPC_EXE=<path>`).
+
+```sh
+build/macos_arm64/build_app.sh                 # bin/AppMain.app; builds libwebview.a the first time
+build/macos_arm64/deploy_to.sh <server folder> # "<AppTitle>.app" next to app.cfg, with its icon
+tests/macos/run_tests.sh                       # every check, under a minute
+```
+
+`app.cfg` can be shared with Windows. `KEY.mac=value` replaces `KEY` on a Mac, `\` in paths
+becomes `/`, a path with a drive letter counts as empty, and `bun.exe` means `bun` (from
+`PATH`, `~/.bun/bin` or Homebrew when it is not at the given place).
+
+```ini
+BunExe=.\bun.exe
+ExeAutoUpdatePath=c:\projects\AppCore\build\win_x64\bin
+ExeAutoUpdatePath.mac=/Users/me/AppCore/build/macos_arm64/bin
+```
+
+What a user notices:
+
+- The app is signed only locally. A copy that came through a browser or a messenger is
+  blocked at first: System Settings → Privacy & Security → Open Anyway.
+- macOS asks once for the microphone and once for the Downloads folder, and again after an
+  update, because a local signature changes with every build. Until the Downloads question
+  is answered the app stands still.
+- Logs of the build and the server are in `~/Library/Logs/AppCore`.
+- In dev mode each server has a Terminal window. On exit the servers stop, the windows stay.
+- A click on a link that turns into a download cuts off the requests the page has running.
+  That is WebKit; `<a download>` avoids it.
+
 ## Usage
 
 ```bat
@@ -183,6 +220,10 @@ build/win_x64/
   build_webview.bat  builds libwebview.dll via CMake + MinGW
   build_app.bat      compiles the FPC application
   fpc-x64.cfg        FPC compiler configuration (relative paths)
+src/darwin/          macOS: entry point, launcher and window state in Pascal,
+                     shell/ - the window, menu and processes in Objective-C and C
+build/macos_arm64/   macOS: build, deploy, self-update
+tests/macos/         macOS: tests with real windows and a stand-in for bun
 examples/
   appcore.cfg    sample launch configuration
 ```
