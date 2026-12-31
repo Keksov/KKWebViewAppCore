@@ -3,9 +3,9 @@
   "plan": "linux-port",
   "planDoc": "docs/linux-port/linux-port-plan.md",
   "title": "linux-port: AppCore на Linux",
-  "status": "active",
+  "status": "done",
   "createdAt": "2026-12-31T08:30:00Z",
-  "updatedAt": "2026-12-31T10:00:00Z",
+  "updatedAt": "2026-12-31T11:50:21Z",
   "decisions": [
     {
       "id": "ALX-D1",
@@ -114,16 +114,16 @@
       "id": "ALX2.1",
       "phase": 2,
       "title": "PAUSE: владелец пробует программу вживую в окне ВМ",
-      "status": "pending",
+      "status": "done",
       "dependsOn": [
         "ALX1.4"
       ],
       "artifacts": [],
       "verify": "слово владельца",
-      "evidence": "",
+      "evidence": "2026-12-31, владелец после пробы в окне ВМ: «Всё работает, приёмка пройдена, закрывай план».",
       "blockedReason": null,
-      "startedAt": null,
-      "finishedAt": null
+      "startedAt": "2026-12-31T10:00:00Z",
+      "finishedAt": "2026-12-31T11:50:21Z"
     }
   ],
   "log": []
