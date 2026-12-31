@@ -5,3 +5,6 @@ webview/
 /build/macos_arm64/obj/
 /build/macos_arm64/dcu/
 /build/macos_arm64/bin/
+/build/linux_x86_64/obj/
+/build/linux_x86_64/dcu/
+/build/linux_x86_64/bin/

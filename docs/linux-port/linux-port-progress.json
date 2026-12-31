@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "plan": "linux-port",
+  "planDoc": "docs/linux-port/linux-port-plan.md",
+  "title": "linux-port: AppCore на Linux",
+  "status": "active",
+  "createdAt": "2026-12-31T08:30:00Z",
+  "updatedAt": "2026-12-31T10:00:00Z",
+  "decisions": [
+    {
+      "id": "ALX-D1",
+      "text": "Порт стоит на порте для Мака (ветка macos-port), ветка linux-port: общая для Мака и Linux часть переехала из src/darwin в src/unix, у каждой системы своя только оболочка окна (src/darwin/shell/AppShell.m, src/linux/shell/AppShell.c) за одним интерфейсом AppShell.h."
+    },
+    {
+      "id": "ALX-D2",
+      "text": "Окно - GTK 3 и WebKitGTK 4.1, та же библиотека webview, статически. Один файл AppMain рядом с app.cfg, без установщика."
+    },
+    {
+      "id": "ALX-D3",
+      "text": "Окно всегда X11, в сеансе Wayland - через XWayland: Wayland не сообщает программе место окна и не даёт его задать, а запоминание места - требование к лаунчеру."
+    },
+    {
+      "id": "ALX-D4",
+      "text": "app.cfg общий со всеми системами: KEY.linux=значение заменяет KEY, как KEY.mac на Маке."
+    },
+    {
+      "id": "ALX-D5",
+      "text": "Место окна хранится рядом с программой (AppCore.window), журналы сборки и сервера - в ~/.local/state/AppCore."
+    },
+    {
+      "id": "ALX-D6",
+      "text": "Пункт меню и значок создаёт deploy_to.sh, а не сама программа."
+    },
+    {
+      "id": "ALX-D7",
+      "text": "Сайты, кроме локального, не получают микрофона, камеры и места."
+    },
+    {
+      "id": "ALX-D8",
+      "text": "Процесс кончается через _exit: к этому мигу страница сохранилась, серверы остановлены, состояние записано, а деструкторы WebKitGTK могут только задержать выход."
+    }
+  ],
+  "steps": [
+    {
+      "id": "ALX1.1",
+      "phase": 1,
+      "title": "Общая часть Мака и Linux - в src/unix и tests/unix",
+      "status": "done",
+      "dependsOn": [],
+      "artifacts": [
+        "src/unix",
+        "tests/unix"
+      ],
+      "verify": "сборка и проверки без окон на Маке; сборка под Windows",
+      "evidence": "2026-12-31: Мак (FPC 3.2.4) - сборка прошла, process_test 14/14, remap 6/6; Windows - src/AppMain.pas собран в стороннюю папку, remap 6/6. Оконные проверки на Маке (tests/macos/run_tests.sh) не запускались: они открывают окна на личной машине владельца.",
+      "blockedReason": null,
+      "startedAt": "2026-12-31T08:30:00Z",
+      "finishedAt": "2026-12-31T10:00:00Z"
+    },
+    {
+      "id": "ALX1.2",
+      "phase": 1,
+      "title": "Оболочка окна src/linux/shell/AppShell.c",
+      "status": "done",
+      "dependsOn": [
+        "ALX1.1"
+      ],
+      "artifacts": [
+        "src/linux/shell/AppShell.c"
+      ],
+      "verify": "tests/linux/run_tests.sh",
+      "evidence": "2026-12-31: 65/65 на Ubuntu 24.04 под Xvfb и xfwm4; сценарии main и zoomed повторены ещё трижды, 31/31 каждый раз. На рабочем столе Xfce в окне ВМ: запуск двойным щелчком, смена размера экрана в окне и в киоске, воспроизведение Gnauralcity.",
+      "blockedReason": null,
+      "startedAt": "2026-12-31T08:30:00Z",
+      "finishedAt": "2026-12-31T10:00:00Z"
+    },
+    {
+      "id": "ALX1.3",
+      "phase": 1,
+      "title": "Сборка, развёртывание, сценарии build/linux_x86_64 и tests/linux",
+      "status": "done",
+      "dependsOn": [
+        "ALX1.2"
+      ],
+      "artifacts": [
+        "build/linux_x86_64",
+        "tests/linux"
+      ],
+      "verify": "сборка с нуля и полный набор",
+      "evidence": "2026-12-31: набор идёт 34 с вместе со сборкой. Закрытие под нагрузкой: 269 подряд без зависаний при 10-11 одновременных экземплярах. Раньше один раз процесс не кончился за 20 с после закрытия окна, причина не установлена и повторить не удалось; в другом прогоне такие же отказы у семи экземпляров разом дал простой всей ВМ (успешные экземпляры тоже потеряли около 20 с).",
+      "blockedReason": null,
+      "startedAt": "2026-12-31T08:30:00Z",
+      "finishedAt": "2026-12-31T10:00:00Z"
+    },
+    {
+      "id": "ALX1.4",
+      "phase": 1,
+      "title": "README и AGENTS",
+      "status": "done",
+      "dependsOn": [
+        "ALX1.3"
+      ],
+      "artifacts": [
+        "README.md",
+        "AGENTS.md"
+      ],
+      "verify": "вычитка",
+      "evidence": "2026-12-31",
+      "blockedReason": null,
+      "startedAt": "2026-12-31T08:30:00Z",
+      "finishedAt": "2026-12-31T10:00:00Z"
+    },
+    {
+      "id": "ALX2.1",
+      "phase": 2,
+      "title": "PAUSE: владелец пробует программу вживую в окне ВМ",
+      "status": "pending",
+      "dependsOn": [
+        "ALX1.4"
+      ],
+      "artifacts": [],
+      "verify": "слово владельца",
+      "evidence": "",
+      "blockedReason": null,
+      "startedAt": null,
+      "finishedAt": null
+    }
+  ],
+  "log": []
+}

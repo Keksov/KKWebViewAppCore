@@ -1,12 +1,13 @@
-unit MacWindowState;
+unit UnixWindowState;
 
 {$IFDEF FPC}
 {$mode delphiunicode}
 {$ENDIF}
 
-{ Places the main window and remembers where it was, separately for every display: the macOS
-  counterpart of AppWindowState and the geometry half of AppBar, with the same keys in the
-  state file and the same policy. A display is known by its system UUID.
+{ Places the main window and remembers where it was, separately for every display: the
+  counterpart of AppWindowState and the geometry half of AppBar on macOS and Linux, with the
+  same keys in the state file and the same policy. A display is known by its system UUID on
+  macOS and by its connector on Linux.
 
     dispmode, lastmon
     mon.<key>.win / .work                       Normal: rect + 1|3 (plain|zoomed), work area
@@ -43,7 +44,7 @@ procedure flushWindowState();
 implementation
 
 uses
-    Types, SysUtils, AppGeometry, AppStateStore, MacShell;
+    Types, SysUtils, AppGeometry, AppStateStore, UnixShell;
 
 const
     PLAIN  = 1;                        // same numbers as SW_SHOWNORMAL / SW_SHOWMAXIMIZED

@@ -1,4 +1,4 @@
-unit MacShell;
+unit UnixShell;
 
 {$IFDEF FPC}
 {$mode delphiunicode}
@@ -7,8 +7,8 @@ unit MacShell;
 { Records go over as "constref": with "const" FPC follows the C rules and passes small ones
   by value, while the shell expects a pointer.
 
-  Bindings to the native macOS shell (shell/AppShell.h, linked in from libappshell.a) and
-  the few string helpers every caller needs. The exported names are fixed by linkage. }
+  Bindings to the native shell of macOS or Linux (shell/AppShell.h, linked in from
+  libappshell.a) and the few string helpers every caller needs. The exported names are fixed by linkage. }
 
 interface
 
@@ -16,10 +16,14 @@ uses
     Types;
 
 {$linklib appshell}
+{$IFDEF DARWIN}
 {$linklib c++}
 {$linkframework Cocoa}
 {$linkframework QuartzCore}
 {$linkframework WebKit}
+{$ELSE}
+{$linklib stdc++}                      // GTK and WebKitGTK are named by build_app.sh
+{$ENDIF}
 
 const
     AC_STYLE_NORMAL         = 0;
@@ -44,6 +48,9 @@ procedure ac_init(constref aCallbacks: TShellCallbacks; const aTitle: PAnsiChar;
     aEnglish, aDevMode: Integer); cdecl; external;
 procedure ac_set_icon_file(const aPath: PAnsiChar); cdecl; external;
 procedure ac_set_icon_base64(const aBase64: PAnsiChar); cdecl; external;
+{$IFDEF LINUX}
+function ac_icon_to_png(const aIcon, aPng: PAnsiChar; aSize: Integer): Integer; cdecl; external;
+{$ENDIF}
 procedure ac_fail(const aMessage: PAnsiChar); cdecl; external;
 procedure ac_finish_exit(); cdecl; external;
 function ac_is_terminating(): Integer; cdecl; external;
@@ -72,6 +79,7 @@ procedure ac_splash_stop(); cdecl; external;
 procedure ac_extend_path(); cdecl; external;
 function ac_search_path(): PAnsiChar; cdecl; external;
 function ac_exec_path(aBuffer: PAnsiChar; aSize: Integer): Integer; cdecl; external;
+procedure ac_exec(const aPath: PAnsiChar; aArgv: PPAnsiChar); cdecl; external;
 function ac_spawn(const aWorkDir, aCommand, aLogPath: PAnsiChar): Integer; cdecl; external;
 function ac_wait(aPid: Integer): Integer; cdecl; external;
 function ac_has_exited(aPid: Integer; out aExitCode: Integer): Integer; cdecl; external;
@@ -84,7 +92,7 @@ function ac_cpu_idle_ticks(): QWord; cdecl; external;
 function utf8(const aValue: string): UTF8String;
 
 { Command-line argument aIndex. The RTL's ParamStr decodes it by the locale, which a program
-  started from Finder does not have. }
+  started from Finder or a desktop menu may not have. }
 function argument(aIndex: Integer): string;
 
 { Full path of the running program file. }
@@ -94,7 +102,7 @@ function programPath(): string;
   when it runs outside a bundle. app.cfg, AppCore.ini and AppCore.ico are looked up here. }
 function installDir(): string;
 
-{ Path of the .app the program runs from, or ''. }
+{ Path of the .app the program runs from, or '' (always so on Linux). }
 function bundlePath(): string;
 
 implementation

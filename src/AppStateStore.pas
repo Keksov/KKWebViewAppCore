@@ -5,7 +5,7 @@ unit AppStateStore;
 {$ENDIF}
 
 { The key=value state file that remembers the window layout across runs. AppWindowState
-  (Windows) and MacWindowState (macOS) describe the keys; this unit only reads and writes. }
+  (Windows) and UnixWindowState (macOS, Linux) describe the keys; this unit only reads and writes. }
 
 interface
 
@@ -69,10 +69,25 @@ begin
 end;
 {$ENDIF}
 
+{$IFDEF LINUX}
+// /tmp is emptied by a restart, so a read-only install keeps its state in the home folder.
+function tempPath(): string;
+var
+    dir: string;
+begin
+    dir := string(GetEnvironmentVariable('XDG_STATE_HOME'));
+    if dir = '' then
+        dir := string(GetEnvironmentVariable('HOME')) + '/.local/state';
+    dir := dir + '/AppCore';
+    ForceDirectories(dir);
+    Result := dir + '/' + exePathKey + '-' + STATE_NAME;
+end;
+{$ELSE}
 function tempPath(): string;
 begin
     Result := IncludeTrailingPathDelimiter(GetTempDir) + 'AppCore-' + exePathKey + '.window';
 end;
+{$ENDIF}
 
 {*******************************************************************************
 * writeStateFile — writes aData next to the exe, else to the temp fallback.

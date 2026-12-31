@@ -1,13 +1,14 @@
-/* Child processes, port probes and clocks for AppCore on macOS. See AppShell.h. */
+/* Child processes, port probes and clocks for AppCore on macOS and Linux. See AppShell.h. */
+#ifdef __linux__
+#define _GNU_SOURCE
+#endif
 #include "AppShell.h"
 
 #include <arpa/inet.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <libproc.h>
 #include <limits.h>
-#include <mach-o/dyld.h>
-#include <mach/mach.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <pthread.h>
@@ -16,10 +17,16 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/proc.h>
 #include <sys/socket.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+#ifdef __APPLE__
+#include <libproc.h>
+#include <mach-o/dyld.h>
+#include <mach/mach.h>
+#include <sys/proc.h>
+#endif
 
 #define MAX_TREE 512
 #define KILL_GRACE_MS 2000
@@ -52,7 +59,7 @@ static void open_life_pipe(void) {
     close(fds[1]);
 }
 
-/* A program started from Finder gets a bare PATH: add the usual homes of bun and node. */
+/* A program started from Finder or a desktop menu gets a bare PATH: add the usual homes of bun and node. */
 void ac_extend_path(void) {
     char path[8192];
     char dirs[3][PATH_MAX];
@@ -60,7 +67,11 @@ void ac_extend_path(void) {
     const char *old = getenv("PATH");
     snprintf(path, sizeof(path), "%s", old && *old ? old : "/usr/bin:/bin:/usr/sbin:/sbin");
     snprintf(dirs[0], sizeof(dirs[0]), "%s/.bun/bin", home ? home : "");
+#ifdef __APPLE__
     snprintf(dirs[1], sizeof(dirs[1]), "/opt/homebrew/bin");
+#else
+    snprintf(dirs[1], sizeof(dirs[1]), "/snap/bin");
+#endif
     snprintf(dirs[2], sizeof(dirs[2]), "/usr/local/bin");
     for (int i = 0; i < 3; i++) {
         char probe[8200], needle[PATH_MAX + 4];
@@ -80,13 +91,22 @@ const char *ac_search_path(void) {
 }
 
 int ac_exec_path(char *buffer, int size) {
-    char raw[PATH_MAX], real[PATH_MAX];
+    char real[PATH_MAX];
+#ifdef __APPLE__
+    char raw[PATH_MAX];
     uint32_t rawSize = sizeof(raw);
     if (_NSGetExecutablePath(raw, &rawSize) != 0 || !realpath(raw, real)) {
         return 0;
     }
+#else
+    if (!realpath("/proc/self/exe", real)) {
+        return 0;
+    }
+#endif
     return snprintf(buffer, (size_t)size, "%s", real) < size;
 }
+
+void ac_exec(const char *path, char *const argv[]) { execv(path, argv); }
 
 int ac_spawn(const char *workDir, const char *command, const char *logPath) {
     pid_t pid = -1;
@@ -100,8 +120,11 @@ int ac_spawn(const char *workDir, const char *command, const char *logPath) {
         return -1;
     }
     posix_spawnattr_init(&attr);
-    posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT |
-                                        POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF);
+    short flags = POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF;
+#ifdef __APPLE__
+    flags |= POSIX_SPAWN_CLOEXEC_DEFAULT;
+#endif
+    posix_spawnattr_setflags(&attr, flags);
     posix_spawnattr_setpgroup(&attr, 0);
     sigemptyset(&none);
     posix_spawnattr_setsigmask(&attr, &none);
@@ -117,12 +140,18 @@ int ac_spawn(const char *workDir, const char *command, const char *logPath) {
                                      O_WRONLY | O_CREAT | O_TRUNC, 0644);
     posix_spawn_file_actions_adddup2(&files, 1, 2);
     posix_spawn_file_actions_adddup2(&files, g_life_read, 3);
+#ifdef __APPLE__
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#else
+    posix_spawn_file_actions_addclosefrom_np(&files, 4); /* what the libraries left open */
+#endif
     if (workDir && *workDir) {
         posix_spawn_file_actions_addchdir_np(&files, workDir);
     }
+#ifdef __APPLE__
 #pragma clang diagnostic pop
+#endif
 
     int rc = posix_spawn(&pid, "/bin/sh", &files, &attr, argv, environ);
     posix_spawn_file_actions_destroy(&files);
@@ -155,6 +184,70 @@ int ac_has_exited(int pid, int *exitCode) {
     return 1;
 }
 
+#ifdef __APPLE__
+/* Children of pid; how many were put into list. */
+static int list_children(pid_t pid, pid_t *list, int size) {
+    int count = 0;
+    if (proc_listchildpids(pid, list, size * (int)sizeof(*list)) <= 0) {
+        return 0;
+    }
+    while (count < size && list[count] > 0) {
+        count++;
+    }
+    return count;
+}
+
+static int is_zombie_or_gone(pid_t pid) {
+    struct proc_bsdinfo info;
+    return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof(info)) != (int)sizeof(info) ||
+           info.pbi_status == SZOMB;
+}
+#else
+/* State and parent of pid, from /proc/<pid>/stat: "pid (name) S ppid ...". The name may hold
+   anything, so the fields are counted from the last bracket. */
+static int read_stat(const char *pid, char *state, int *parent) {
+    char path[300], line[1024];
+    snprintf(path, sizeof(path), "/proc/%s/stat", pid);
+    int fd = open(path, O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
+        return 0;
+    }
+    ssize_t size = read(fd, line, sizeof(line) - 1);
+    close(fd);
+    if (size <= 0) {
+        return 0;
+    }
+    line[size] = 0;
+    char *end = strrchr(line, ')');
+    return end && sscanf(end + 1, " %c %d", state, parent) == 2;
+}
+
+/* Children of pid; how many were put into list. */
+static int list_children(pid_t pid, pid_t *list, int size) {
+    int count = 0, parent;
+    char state;
+    DIR *proc = opendir("/proc");
+    if (!proc) {
+        return 0;
+    }
+    for (struct dirent *entry; count < size && (entry = readdir(proc));) {
+        if (entry->d_name[0] >= '0' && entry->d_name[0] <= '9' &&
+            read_stat(entry->d_name, &state, &parent) && parent == pid) {
+            list[count++] = (pid_t)atoi(entry->d_name);
+        }
+    }
+    closedir(proc);
+    return count;
+}
+
+static int is_zombie_or_gone(pid_t pid) {
+    char name[16], state;
+    int parent;
+    snprintf(name, sizeof(name), "%d", (int)pid);
+    return !read_stat(name, &state, &parent) || state == 'Z' || state == 'X';
+}
+#endif
+
 /* Appends pid and all its descendants, parents first. */
 static void collect_tree(pid_t pid, pid_t *list, int *count) {
     pid_t children[256] = {0};
@@ -167,21 +260,15 @@ static void collect_tree(pid_t pid, pid_t *list, int *count) {
         }
     }
     list[(*count)++] = pid;
-    if (proc_listchildpids(pid, children, sizeof(children)) <= 0) {
-        return;
-    }
-    for (int i = 0; i < 256 && children[i] > 0; i++) {
+    int found = list_children(pid, children, 256);
+    for (int i = 0; i < found; i++) {
         collect_tree(children[i], list, count);
     }
 }
 
 static int is_running(pid_t pid) {
-    struct proc_bsdinfo info;
     waitpid(pid, NULL, WNOHANG); /* reap it if it is our own child */
-    if (proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, sizeof(info)) != (int)sizeof(info)) {
-        return 0;
-    }
-    return info.pbi_status != SZOMB;
+    return !is_zombie_or_gone(pid);
 }
 
 void ac_kill_trees(const int *pids, int count) {
@@ -245,14 +332,18 @@ static int try_connect(int family, int port, int timeoutMs) {
     fcntl(fd, F_SETFD, FD_CLOEXEC);
     fcntl(fd, F_SETFL, O_NONBLOCK);
     if (family == AF_INET) {
+#ifdef __APPLE__
         v4.sin_len = sizeof(v4);
+#endif
         v4.sin_family = AF_INET;
         v4.sin_port = htons((uint16_t)port);
         v4.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         addr = (struct sockaddr *)&v4;
         size = sizeof(v4);
     } else {
+#ifdef __APPLE__
         v6.sin6_len = sizeof(v6);
+#endif
         v6.sin6_family = AF_INET6;
         v6.sin6_port = htons((uint16_t)port);
         v6.sin6_addr = in6addr_loopback;
@@ -279,10 +370,23 @@ int ac_port_open(int port, int timeoutMs) {
 }
 
 uint64_t ac_cpu_idle_ticks(void) {
+#ifdef __APPLE__
     host_cpu_load_info_data_t load;
     mach_msg_type_number_t size = HOST_CPU_LOAD_INFO_COUNT;
     mach_port_t host = mach_host_self();
     kern_return_t rc = host_statistics(host, HOST_CPU_LOAD_INFO, (host_info_t)&load, &size);
     mach_port_deallocate(mach_task_self(), host);
     return rc == KERN_SUCCESS ? load.cpu_ticks[CPU_STATE_IDLE] : 0;
+#else
+    unsigned long long idle = 0; /* "cpu user nice system idle ..." */
+    FILE *stat = fopen("/proc/stat", "re");
+    if (!stat) {
+        return 0;
+    }
+    if (fscanf(stat, "cpu %*u %*u %*u %llu", &idle) != 1) {
+        idle = 0;
+    }
+    fclose(stat);
+    return idle;
+#endif
 }

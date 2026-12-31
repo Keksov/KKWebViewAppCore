@@ -177,12 +177,16 @@ begin
         Result := 80;
 end;
 
-{$IFDEF DARWIN}
+{$IFDEF UNIX}
+const
+    OS_SUFFIX = {$IFDEF DARWIN}'.mac'{$ELSE}'.linux'{$ENDIF};
+
 {*******************************************************************************
-* hasMacValue
-* True when aLines hold a "aKey.mac=" line (aKey is already lowercase).
+* hasOwnValue
+* True when aLines hold a line for aKey (already lowercase) of this system: "aKey.mac=" or
+* "aKey.linux=".
 *******************************************************************************}
-function hasMacValue(aLines: TStringList; const aKey: string): Boolean;
+function hasOwnValue(aLines: TStringList; const aKey: string): Boolean;
 var
     i, eqPos: Integer;
     line: string;
@@ -192,7 +196,7 @@ begin
     begin
         line := Trim(aLines[i]);
         eqPos := Pos('=', line);
-        if (eqPos > 0) and (LowerCase(Trim(Copy(line, 1, eqPos - 1))) = aKey + '.mac') then
+        if (eqPos > 0) and (LowerCase(Trim(Copy(line, 1, eqPos - 1))) = aKey + OS_SUFFIX) then
             Exit(True);
     end;
 end;
@@ -254,12 +258,12 @@ begin
                 Continue;
             key := LowerCase(Trim(Copy(line, 1, eqPos - 1)));
             value := Trim(Copy(line, eqPos + 1, Length(line)));
-{$IFDEF DARWIN}
-            // KEY.mac=... replaces KEY=... on macOS, whichever comes first in the file.
-            // Windows builds do not know such a key and skip it.
-            if Copy(key, Length(key) - 3, 4) = '.mac' then
-                key := Copy(key, 1, Length(key) - 4)
-            else if hasMacValue(lines, key) then
+{$IFDEF UNIX}
+            // KEY.mac=... replaces KEY=... on macOS and KEY.linux=... on Linux, whichever
+            // comes first in the file. The other systems do not know such a key and skip it.
+            if Copy(key, Length(key) - Length(OS_SUFFIX) + 1, Length(OS_SUFFIX)) = OS_SUFFIX then
+                key := Copy(key, 1, Length(key) - Length(OS_SUFFIX))
+            else if hasOwnValue(lines, key) then
                 Continue;
 {$ENDIF}
 

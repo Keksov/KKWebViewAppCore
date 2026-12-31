@@ -4,7 +4,7 @@ unit PatientDeadline;
 {$mode delphiunicode}
 {$ENDIF}
 
-{ macOS counterpart of KKMindWave/SharedPasCore/PatientDeadline.pas, which reads the Windows
+{ Counterpart, for macOS and Linux, of KKMindWave/SharedPasCore/PatientDeadline.pas, which reads the Windows
   kernel. Same rule for a wait that is not for a process: a stretch does not count when no
   core was idle during it, or when the one who waits was itself stopped (more than two steps
   between questions). If the counters cannot be read, it is an ordinary clock. }
@@ -30,7 +30,7 @@ public
 implementation
 
 uses
-    SysUtils, MacShell;
+    SysUtils, UnixShell;
 
 {*******************************************************************************
 * Create

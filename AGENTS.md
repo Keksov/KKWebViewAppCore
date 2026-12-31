@@ -33,10 +33,10 @@ Two-step build process:
 
 ## macOS port
 
-`src/darwin` + `build/macos_arm64` (README, "macOS"). arm64 only; built on a Mac, never
+`src/darwin` (the shell) + `src/unix` (shared with Linux) + `build/macos_arm64` (README, "macOS"). arm64 only; built on a Mac, never
 cross-compiled. Shared with Windows: `AppConfig`, `AppGeometry`, `AppStateStore`,
 `AppRemapTest`, `webview.pas`; a change there must be built on both. The other units in `src`
-are Windows only. Logic belongs in `src/darwin/*.pas`; `shell/` only does what needs Cocoa or
+are Windows only. Logic belongs in `src/unix/*.pas`; `shell/` only does what needs Cocoa or
 POSIX. Run `tests/macos/run_tests.sh` after a change, and `app_test.py <helpers> dev` too when
 the launching of dev servers changes.
 
@@ -61,6 +61,31 @@ Learned the hard way:
 
 Not there, unlike on Windows: IconStamp (the icon is part of the bundle), taskbar identity,
 `--profile` and `--profile-splash`.
+
+## Linux port
+
+`src/linux/shell/AppShell.c` (GTK 3 + WebKitGTK 4.1) behind the same `src/unix/shell/AppShell.h`,
+and `build/linux_x86_64` (README, "Linux"). x86_64 only; built on Linux. Everything in `src/unix`
+belongs to both ports: after a change there run `tests/linux/run_tests.sh` and
+`tests/macos/run_tests.sh`. The decisions are in `docs/linux-port/linux-port-plan.md`.
+
+Learned the hard way:
+
+- The window is an X11 one also in a Wayland session (XWayland): Wayland tells a program neither
+  where its window is nor lets it place one, and there would be nothing to remember.
+- The frame belongs to the window manager and comes after the window is shown. A size or place
+  given before that is off by the frame, and a window maximized too early restores wrongly.
+- A popup gets a copy of the opener's user scripts, the hooks of the app among them. They are
+  removed in the popup, or its own "Exit" would close the app.
+- The process ends with `_exit`: the destructors of WebKitGTK have nothing left to do and only
+  can hang.
+- `x-terminal-emulator` may point to a terminal that does not start. The launcher takes the next
+  one when no `.pid` of the server appears.
+- FPC calls the linker itself, without gcc: the folders of libc and libstdc++ and `-lgcc_s` have
+  to be named.
+- Xvfb cannot change its size. What happens when the display changes is checked by hand.
+
+Not there: IconStamp (the icon belongs to the menu entry), `--profile` and `--profile-splash`.
 
 ## FPC Toolchain
 

@@ -136,6 +136,41 @@ What a user notices:
 - A click on a link that turns into a download cuts off the requests the page has running.
   That is WebKit; `<a download>` avoids it.
 
+## Linux
+
+The same application for x86_64 Linux with GTK 3 and WebKitGTK 4.1 (Ubuntu 22.04, Debian 12 and
+later): one file, `AppMain`, next to `app.cfg`. It reads the same `app.cfg`, `AppCore.ini` and
+`AppCore.ico`.
+
+Prerequisites, and Free Pascal (`FPC_EXE=<path>`, or `fpc` from `PATH`):
+
+```sh
+sudo apt install build-essential git pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+```
+
+```sh
+build/linux_x86_64/build_app.sh                 # bin/AppMain; builds libwebview.a the first time
+build/linux_x86_64/deploy_to.sh <server folder> # AppMain next to app.cfg, and a menu entry
+tests/linux/run_tests.sh                        # every check, about a minute, needs no display
+```
+
+The rules for `app.cfg` are those of the Mac, with `KEY.linux=value` in place of `KEY.mac`.
+
+What a user notices:
+
+- The computer needs `libgtk-3-0` and `libwebkit2gtk-4.1-0`, which a GNOME desktop already has.
+  Sound needs the GStreamer plugins (`gstreamer1.0-plugins-good`).
+- F11, or the context menu, switches between the window and the full screen; F5 reloads the page;
+  Ctrl with +, - and 0 changes its size; F12 opens the inspector in dev mode.
+- Downloads go to the Downloads folder without a question; a message at the bottom of the window
+  says where.
+- Sites other than the local one get no microphone, camera or location.
+- Logs of the build and the server are in `~/.local/state/AppCore`. The place of the window is in
+  `AppCore.window` next to the program, or there when that folder is read only.
+- In dev mode each server has a terminal window: `x-terminal-emulator`, GNOME Terminal, Konsole,
+  Xfce Terminal or xterm, the first that works.
+- When the desktop session ends abruptly, the page is not asked to save.
+
 ## Usage
 
 ```bat
@@ -220,10 +255,15 @@ build/win_x64/
   build_webview.bat  builds libwebview.dll via CMake + MinGW
   build_app.bat      compiles the FPC application
   fpc-x64.cfg        FPC compiler configuration (relative paths)
-src/darwin/          macOS: entry point, launcher and window state in Pascal,
-                     shell/ - the window, menu and processes in Objective-C and C
+src/unix/            macOS and Linux: entry point, launcher and window state in Pascal,
+                     shell/ - processes in C, and the interface of the native shell
+src/darwin/shell/    macOS: the window and the menu in Objective-C
+src/linux/shell/     Linux: the window in C (GTK 3, WebKitGTK)
 build/macos_arm64/   macOS: build, deploy, self-update
-tests/macos/         macOS: tests with real windows and a stand-in for bun
+build/linux_x86_64/  Linux: build, deploy
+tests/macos/         macOS: tests with real windows
+tests/linux/         Linux: the same, on displays of their own (Xvfb)
+tests/unix/          shared by both: a server, a stand-in for bun, the test of processes
 examples/
   appcore.cfg    sample launch configuration
 ```

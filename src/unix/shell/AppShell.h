@@ -1,10 +1,12 @@
 /*
- * AppShell - the native macOS side of AppCore behind a plain C interface, called from
- * Pascal (MacShell.pas). It knows Cocoa and WebKit; what to do and when is decided in
- * AppMainMac.pas.
+ * AppShell - the native side of AppCore on macOS and Linux behind a plain C interface,
+ * called from Pascal (UnixShell.pas). It knows the window system and WebKit:
+ * darwin/shell/AppShell.m - Cocoa, linux/shell/AppShell.c - GTK. What to do and when is
+ * decided in AppMainUnix.pas.
  *
- * Rectangles are global screen coordinates in points with the origin at the top left of
- * the primary screen and Y growing down, as on Windows. Strings are UTF-8.
+ * Rectangles are global screen coordinates (points, or GTK's scaled pixels) with the origin
+ * at the top left of the primary screen and Y growing down, as on Windows, and cover the
+ * whole window with its frame. Strings are UTF-8.
  */
 #ifndef APPCORE_APPSHELL_H
 #define APPCORE_APPSHELL_H
@@ -33,10 +35,12 @@ typedef struct {
 
 enum { AC_STYLE_NORMAL = 0, AC_STYLE_KIOSK_FULL = 1, AC_STYLE_KIOSK_RESTORED = 2 };
 
-/* --- application (AppShell.m) --- */
+/* --- application (AppShell.m, AppShell.c) --- */
 void ac_init(const ACCallbacks *callbacks, const char *title, int english, int devMode);
 void ac_set_icon_file(const char *path);
 void ac_set_icon_base64(const char *base64);
+/* Linux only, for deploy_to.sh: writes the image of an .ico as a .png of that size. 1 = done. */
+int ac_icon_to_png(const char *icon, const char *png, int size);
 /* Shows an error box on the main thread and ends the process with code 1. Any thread. */
 void ac_fail(const char *message);
 /* The page has finished (or never will): leave now. Any thread. */
@@ -46,7 +50,7 @@ void ac_start_close_ticks(int intervalMs);
 
 /* --- main window --- */
 void *ac_create_window(void);
-void ac_adopt_webview(void *wkWebView);
+void ac_adopt_webview(void *webView);
 void ac_show_window(void);
 void ac_set_style(int style);
 void ac_get_rect(ACRect *rect);
@@ -72,6 +76,7 @@ void ac_splash_stop(void);
 void ac_extend_path(void);
 const char *ac_search_path(void);          /* PATH as the children see it             */
 int ac_exec_path(char *buffer, int size);
+void ac_exec(const char *path, char *const argv[]); /* becomes that program; returns on failure */
 /* Runs a shell command in its own process group; the group dies with this process, even
    when this process is killed. logPath may be NULL. Returns the pid, or -1. */
 int ac_spawn(const char *workDir, const char *command, const char *logPath);

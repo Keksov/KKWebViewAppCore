@@ -1,23 +1,23 @@
-program AppMainMac;
+program AppMainUnix;
 
 {$IFDEF FPC}
 {$mode delphiunicode}
 {$codepage utf8}
 {$ENDIF}
 
-{ AppCore for macOS: the same launcher and window as AppMain.pas on Windows - same app.cfg,
+{ AppCore for macOS and Linux: the same launcher and window as AppMain.pas on Windows - same app.cfg,
   AppCore.ini, command line and page hooks (window.__appcoreExit, __appcoreRequestExit,
-  __appcoreSetWindowMode) - on top of WKWebView and a native Cocoa shell. }
+  __appcoreSetWindowMode) - on top of the system's WebKit and a native shell (UnixShell). }
 
 uses
     cthreads, cwstring, Math, SysUtils, Classes, webview, AppConfig, AppRemapTest,
-    MacShell, MacLaunch, MacWindowState, PatientDeadline;
+    UnixShell, UnixLaunch, UnixWindowState, PatientDeadline;
 
 const
     SPLASH_LINGER_MS = 700;    // the page paints under the splash before it goes away
     EXIT_TICK_MS     = 500;    // how often the backstop looks at its deadline
     EXIT_WAIT_MS     = 7000;   // a hung page must not keep the window alive forever
-    UPDATE_DONE      = 0;      // exit code of self-update.sh: a new version is in place
+    UPDATE_DONE      = 0;      // exit code of the update script: a new version is in place
 
 var
     i: Integer;
@@ -60,7 +60,7 @@ end;
 
 {*******************************************************************************
 * loadBranding
-* AppCore.ini next to the .app: AppTitle, and AppIcon (base64) for when there is no
+* AppCore.ini next to the program (macOS: next to the .app): AppTitle, and AppIcon (base64) for when there is no
 * AppCore.ico.
 *******************************************************************************}
 procedure loadBranding();
@@ -110,6 +110,7 @@ begin
         ac_set_icon_base64(PAnsiChar(utf8(gIcon64)));
 end;
 
+{$IFDEF DARWIN}
 {*******************************************************************************
 * applySelfUpdate
 * ExeAutoUpdatePath.mac names a folder with a newer AppMain.app. The script prepares and
@@ -134,6 +135,31 @@ begin
         command := command + ' ' + shellQuote(argument(n));
     Result := ac_run('/bin/sh', '-c', PAnsiChar(utf8(command)), nil) = 0;
 end;
+{$ELSE}
+{*******************************************************************************
+* applySelfUpdate
+* ExeAutoUpdatePath.linux names a folder with a newer AppMain. The copy is made aside and
+* renamed over the old file, which a running program allows; it gets the time of its source,
+* or a source whose clock is ahead would be "newer" at every start. On success this process
+* becomes the new version and nothing is returned.
+*******************************************************************************}
+function applySelfUpdate(const aSourceDir: string): Boolean;
+var
+    own: string;
+    source: string;
+begin
+    Result := False;
+    own := programPath();
+    source := IncludeTrailingPathDelimiter(aSourceDir) + 'AppMain';
+    if (aSourceDir = '') or (not FileExists(source)) then
+        Exit;
+    if ac_run('/bin/sh', '-c', PAnsiChar(utf8('n=' + shellQuote(source) + ' o=' + shellQuote(own) +
+        '; [ ! "$n" -ef "$o" ] && [ "$n" -nt "$o" ] || exit 1' +
+        '; cp "$n" "$o.new" && chmod 755 "$o.new" && touch -r "$n" "$o.new"' +
+        ' && mv -f "$o.new" "$o" || { rm -f "$o.new"; exit 1; }')), nil) = UPDATE_DONE then
+        ac_exec(PAnsiChar(utf8(own)), argv);
+end;
+{$ENDIF}
 
 {*******************************************************************************
 * resolveFreePorts
@@ -167,7 +193,7 @@ begin
         begin
             ac_splash_phase(PAnsiChar(utf8(tr('Запуск сервера', 'Starting backend'))));
             if not launchInTerminal(gCfg.ServerDir, port + bun + ' run dev', 'KK Server (dev)') then
-                fail('Failed to open Terminal for the server.');
+                fail('Failed to open a terminal for the server.');
         end;
         if gCfg.UiDir <> '' then
         begin
@@ -175,7 +201,7 @@ begin
             if not launchInTerminal(gCfg.UiDir,
                 Format('%s%s run dev -- --port %d', [port, bun, gCfg.ReadyPort]),
                 'KK UI (quasar dev)') then
-                fail('Failed to open Terminal for the UI.');
+                fail('Failed to open a terminal for the UI.');
         end;
     end
     else
@@ -325,7 +351,7 @@ begin
 end;
 
 begin
-    // A program started from Finder has no locale, and the RTL would fall back to ASCII.
+    // A program started from Finder or a menu may have no locale, and the RTL would fall back to ASCII.
     SetMultiByteConversionCodePage(CP_UTF8);
     SetMultiByteRTLFileSystemCodePage(CP_UTF8);
 
@@ -338,6 +364,11 @@ begin
             runRemapTest();
             Halt(0);
         end
+{$IFDEF LINUX}
+        else if SameText(argument(i), '--icon-png') and (i < argc - 2) then
+            // deploy_to.sh: the picture of the menu entry
+            Halt(1 - ac_icon_to_png(PAnsiChar(utf8(argument(i + 1))), PAnsiChar(utf8(argument(i + 2))), 128))
+{$ENDIF}
         else if SameText(argument(i), '-FullScreen') or SameText(argument(i), '--FullScreen') then
             gKioskForced := True
         else if (SameText(argument(i), '-url') or SameText(argument(i), '--url'))
@@ -397,7 +428,7 @@ begin
     // The window is ours, so the library does not run or stop the application itself.
     gWebView := webview_create(Ord(gDevMode), ac_create_window());
     if gWebView = nil then
-        fail('Failed to create the WKWebView instance.');
+        fail('Failed to create the web view.');
     ac_adopt_webview(webview_get_native_handle(gWebView, Browser_Controller));
     webview_bind(gWebView, '__appcoreExit', @handleExit, nil);
     webview_bind(gWebView, '__appcoreSetWindowMode', @handleSetWindowMode, nil);

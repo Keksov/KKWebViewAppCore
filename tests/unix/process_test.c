@@ -1,4 +1,4 @@
-/* Checks src/darwin/shell/AppProcess.c without any window. Run by run_tests.sh. */
+/* Checks src/unix/shell/AppProcess.c without any window. Run by run_tests.sh. */
 #include "AppShell.h"
 
 #include <arpa/inet.h>
@@ -21,7 +21,12 @@ static void check(const char *name, int ok) {
 static int count(const char *marker) {
     char command[256];
     int n = 0;
-    snprintf(command, sizeof(command), "pgrep -f '%s' | wc -l", marker);
+#ifdef __linux__
+    const char *options = "-A"; /* not the shell popen starts, whose command line has it too */
+#else
+    const char *options = "";
+#endif
+    snprintf(command, sizeof(command), "pgrep %s -f '%s' | wc -l", options, marker);
     FILE *out = popen(command, "r");
     if (out) {
         if (fscanf(out, "%d", &n) != 1) n = -1;
@@ -114,8 +119,8 @@ int main(void) {
     setenv("PATH", "/usr/bin:/bin", 1);
     ac_extend_path();
     ac_extend_path();
-    char *first = strstr(ac_search_path(), "/opt/homebrew/bin");
-    check("PATH is extended once", first && !strstr(first + 1, "/opt/homebrew/bin"));
+    char *first = strstr(ac_search_path(), "/usr/local/bin");
+    check("PATH is extended once", first && !strstr(first + 1, "/usr/local/bin"));
 
     printf("%d failed\n", failures);
     return failures != 0;

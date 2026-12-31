@@ -6,11 +6,11 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
-shell="$root/src/darwin/shell"
+shell="$root/src/unix/shell"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-clang -O2 -Wall -I"$shell" "$here/process_test.c" "$shell/AppProcess.c" -o "$work/process_test"
+clang -O2 -Wall -I"$shell" "$here/../unix/process_test.c" "$shell/AppProcess.c" -o "$work/process_test"
 clang -O2 -Wall -fobjc-arc "$here/windows.m" -framework Cocoa -o "$work/windows"
 
 "$work/process_test" > "$work/process.txt" 2>&1 &

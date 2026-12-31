@@ -1,12 +1,13 @@
-unit MacLaunch;
+unit UnixLaunch;
 
 {$IFDEF FPC}
 {$mode delphiunicode}
 {$ENDIF}
 
-{ Starts the backend and frontend and stops them on exit: the macOS counterpart of
-  AppLaunch. In prod mode there is no console window, so the output goes to
-  ~/Library/Logs/AppCore; in dev mode every server gets its own Terminal window. }
+{ Starts the backend and frontend and stops them on exit: the counterpart of AppLaunch on
+  macOS and Linux. In prod mode there is no console window, so the output goes to a log
+  (~/Library/Logs/AppCore, ~/.local/state/AppCore); in dev mode every server gets its own
+  terminal window. }
 
 interface
 
@@ -25,7 +26,7 @@ function runAndWait(const aWorkDir, aCommand, aLog: string; out aExitCode: Integ
 { Starts aCommand in the background; False when it could not be started. }
 function launchServer(const aWorkDir, aCommand, aLog: string): Boolean;
 
-{ Runs aCommand in a new Terminal window that stays open afterwards. }
+{ Runs aCommand in a new terminal window that stays open afterwards. }
 function launchInTerminal(const aWorkDir, aCommand, aTitle: string): Boolean;
 
 { Waits until aPort accepts connections on 127.0.0.1 or ::1. False on timeout, and at once
@@ -42,10 +43,23 @@ procedure terminateProcessGroup();
 implementation
 
 uses
-    BaseUnix, SysUtils, MacShell;
+    BaseUnix, SysUtils, UnixShell;
 
 const
     PROBE_MS = 150;
+{$IFDEF LINUX}
+    // There is no one way to say "open a terminal"; $0 is the script to run in it. One that
+    // cannot start (it fails, or the script has not left its .pid in 10 s) gives way to the next.
+    OPEN_TERMINAL =
+        'for t in "x-terminal-emulator -e" "gnome-terminal --" "konsole -e" ' +
+        '"xfce4-terminal -x" "xterm -e"; do ' +
+        'command -v "${t%% *}" >/dev/null || continue; ' +
+        'setsid $t "$0" </dev/null >/dev/null 2>&1 & ' +
+        'p=$! i=0; while [ $i -lt 100 ]; do ' +
+        '[ -s "${0%.command}.pid" ] && exit 0; ' +
+        'if [ "$p" ] && ! kill -0 $p 2>/dev/null; then wait $p || break; p=; fi; ' +
+        'sleep 0.1; i=$((i+1)); done; done; exit 1';
+{$ENDIF}
 
 var
     gPids: array of Integer;           // background processes
@@ -53,7 +67,7 @@ var
     gServer: Integer = 0;              // the prod server, watched by waitForPort
     gStopped: Boolean = False;         // the app is leaving: start nothing any more
     gLogName: string = 'AppCore';
-    gPidFiles: array of string;        // one per Terminal window
+    gPidFiles: array of string;        // one per terminal window
 
 {*******************************************************************************
 * logPath
@@ -62,7 +76,14 @@ function logPath(const aStep: string): string;
 var
     dir: string;
 begin
+{$IFDEF DARWIN}
     dir := string(GetEnvironmentVariable('HOME')) + '/Library/Logs/AppCore';
+{$ELSE}
+    dir := string(GetEnvironmentVariable('XDG_STATE_HOME'));
+    if dir = '' then
+        dir := string(GetEnvironmentVariable('HOME')) + '/.local/state';
+    dir := dir + '/AppCore';
+{$ENDIF}
     ForceDirectories(dir);
     Result := dir + '/' + gLogName + '-' + aStep + '.log';
 end;
@@ -152,8 +173,8 @@ end;
 
 {*******************************************************************************
 * launchInTerminal
-* Writes a .command file and lets Terminal open it: no Automation permission is needed. The
-* shell leaves its process number in a file next to it - that is how the exit finds it.
+* Writes a script and lets the terminal open it: on macOS a .command file needs no
+* Automation permission. The shell leaves its process number in a file next to it - that is how the exit finds it.
 *******************************************************************************}
 function launchInTerminal(const aWorkDir, aCommand, aTitle: string): Boolean;
 var
@@ -175,7 +196,7 @@ begin
             WriteLn(f, 'printf ''\033]0;%s\007'' ', utf8(shellQuote(aTitle)));
             WriteLn(f, 'export PATH=', utf8(shellQuote(UTF8ToString(RawByteString(ac_search_path())))));
             WriteLn(f, 'cd ', utf8(shellQuote(aWorkDir)), ' && ', utf8(aCommand));
-            WriteLn(f, 'exec "${SHELL:-/bin/zsh}"');
+            WriteLn(f, 'exec "${SHELL:-/bin/sh}"');
             CloseFile(f);
         except
             Exit;
@@ -186,7 +207,11 @@ begin
     finally
         LeaveCriticalSection(gLock);
     end;
+{$IFDEF DARWIN}
     Result := ac_run('/usr/bin/open', '-a', 'Terminal', PAnsiChar(utf8(base + '.command'))) = 0;
+{$ELSE}
+    Result := ac_run('/bin/sh', '-c', OPEN_TERMINAL, PAnsiChar(utf8(base + '.command'))) = 0;
+{$ENDIF}
 end;
 
 {*******************************************************************************

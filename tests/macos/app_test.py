@@ -20,6 +20,7 @@ import time
 import urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
+SHARED = HERE.parent / 'unix'
 BUILD = HERE.parent.parent / 'build' / 'macos_arm64'
 WINDOWS = pathlib.Path(sys.argv[1]).resolve() / 'windows'
 STATE = pathlib.Path.home() / 'Library/Application Support/AppCore'
@@ -50,8 +51,8 @@ class App:
         self.downloads = self.root / 'downloads'
         for folder in (self.server, self.ui, self.downloads):
             folder.mkdir(parents=True)
-        shutil.copy(HERE / 'fake_bun.sh', self.server / 'bun')
-        shutil.copy(HERE / 'server.py', self.server)
+        shutil.copy(SHARED / 'fake_bun.sh', self.server / 'bun')
+        shutil.copy(SHARED / 'server.py', self.server)
         os.chmod(self.server / 'bun', 0o755)
         self.title = f'Проба {name}'
         (self.server / 'AppCore.ini').write_text(f'# test\r\nAppTitle={self.title}\r\n', 'utf-8')

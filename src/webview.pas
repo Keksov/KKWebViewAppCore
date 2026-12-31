@@ -6,7 +6,7 @@ unit webview;
 
 interface
 
-{$IFDEF DARWIN}
+{$IFDEF UNIX}
 {$linklib webview}
 {$ENDIF}
 
@@ -16,7 +16,7 @@ type
     TWebViewBindProc = procedure(const aSeq: PAnsiChar; const aReq: PAnsiChar; aArg: Pointer); cdecl;
 
 const
-{$IFDEF DARWIN}
+{$IFDEF UNIX}
     webview_lib = 'webview';           // libwebview.a, linked into the program
 {$ELSE}
     webview_lib = 'libwebview.dll';
